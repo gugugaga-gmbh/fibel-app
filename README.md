@@ -54,7 +54,13 @@ Die Pipeline in [`.gitlab-ci.yml`](.gitlab-ci.yml) läuft in vier Stages:
 2. **test** – `flutter test --coverage` (Coverage als Artefakt)
 3. **e2e** – Headless-Android-Emulator (API 34) + `integration_test`
    (auf `main` und in Merge Requests; benötigt einen Runner mit KVM)
-4. **build** – Release-APK als Artefakt (nur `main`)
+4. **build** – Release-APK & Google Play App Bundle (`.aab`) als Artefakte (nur `main`, optional mit CI-Keystore signiert)
+
+## Beta-Distribution (Android)
+
+Anleitung für Upload-Keystore, signierte `.apk`/`.aab`-Builds und Google Play
+Internen/Geschlossenen Test siehe
+[`docs/BETA_RELEASE_GUIDE.md`](docs/BETA_RELEASE_GUIDE.md).
 
 ## Inhalte erweitern
 

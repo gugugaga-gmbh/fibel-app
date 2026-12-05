@@ -58,13 +58,21 @@ e2e_android_emulator:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main" || $CI_PIPELINE_SOURCE == "merge_request_event"'
 
-build_android_apk:
+build_android_release:
   stage: build
   script:
+    - |
+      if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+        echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+        export ANDROID_KEYSTORE_PATH="upload-keystore.jks"
+      fi
     - flutter build apk --release
+    - flutter build appbundle --release
   artifacts:
     paths:
       - build/app/outputs/flutter-apk/app-release.apk
+      - build/app/outputs/bundle/release/app-release.aab
     expire_in: 30 days
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
+

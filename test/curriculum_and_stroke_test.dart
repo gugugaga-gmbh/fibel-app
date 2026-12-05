@@ -1,4 +1,5 @@
 import 'package:fibel_app/core/audio/audio_service.dart';
+import 'package:fibel_app/core/config/app_info.dart';
 import 'package:fibel_app/core/curriculum/curriculum_models.dart';
 import 'package:fibel_app/core/curriculum/curriculum_repository.dart';
 import 'package:fibel_app/core/i18n/app_localizations.dart';
@@ -449,6 +450,72 @@ void main() {
       expect(notifier.state.effectiveScreenTimeLimitMinutes(), 15);
       expect(notifier.state.isBedtimePauseReached(), isFalse);
       expect(notifier.state.remainingScreenTimeSeconds(), 300);
+    });
+
+    test(
+        'migrates v4 to v5 marking existing users onboarded and supports completeOnboarding',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'fibel_child_progress_v4':
+            '{"version":4,"activeProfileId":"default","profiles":[{"id":"default","name":"Lina","totalStars":5}],"settings":{"soundEnabled":true}}',
+      });
+      final repo = ProgressRepository();
+      final migrated = await repo.loadProgress();
+      expect(migrated.childName, 'Lina');
+      expect(migrated.settings.onboardingCompleted, isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('fibel_child_progress_v5'), isNotNull);
+
+      // Fresh install starts with onboardingCompleted == false
+      SharedPreferences.setMockInitialValues({});
+      final freshRepo = ProgressRepository();
+      final freshNotifier = ProgressNotifier(freshRepo);
+      expect(freshNotifier.state.settings.onboardingCompleted, isFalse);
+
+      await freshNotifier.completeOnboarding(
+        childName: 'Mia',
+        avatarEmoji: '🦁',
+        themeColorHex: '#FB8C00',
+        bridgeLanguage: BridgeLanguage.en,
+      );
+      expect(freshNotifier.state.settings.onboardingCompleted, isTrue);
+      expect(freshNotifier.state.childName, 'Mia');
+      expect(freshNotifier.state.avatarEmoji, '🦁');
+      expect(freshNotifier.state.effectiveBridgeLanguage, BridgeLanguage.en);
+    });
+
+    test(
+        'AppInfo.buildOfflineBetaFeedbackReport includes diagnostics without leaking child names',
+        () async {
+      final curriculum = await CurriculumRepository().loadCurriculum();
+      final progress = ChildProgress(
+        activeProfileId: 'p1',
+        profiles: const [
+          ChildProfile(
+            id: 'p1',
+            name: 'GeheimerKinderName',
+            groupName: 'Klasse 1a',
+            totalStars: 12,
+          ),
+        ],
+        settings: const AppSettings(largeTextMode: true),
+      );
+
+      final report = AppInfo.buildOfflineBetaFeedbackReport(
+        category: '🔊 Audio / Aussprache',
+        userNote: 'Laut R klingt super',
+        progress: progress,
+        curriculum: curriculum,
+        germanTtsAvailable: true,
+      );
+
+      expect(report, contains(AppInfo.displayVersion));
+      expect(report, contains('de-DE verfügbar'));
+      expect(report, contains('Großschrift=an'));
+      expect(report, contains('Laut R klingt super'));
+      expect(report, isNot(contains('GeheimerKinderName')));
+      expect(report, isNot(contains('Klasse 1a')));
     });
   });
 }

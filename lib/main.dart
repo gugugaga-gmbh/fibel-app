@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'core/config/app_info.dart';
 import 'core/curriculum/curriculum_models.dart';
+import 'core/curriculum/curriculum_repository.dart';
 import 'core/storage/progress_repository.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/bedtime_pause_overlay.dart';
@@ -64,32 +66,77 @@ final _router = GoRouter(
       path: '/unit/:id/phonics',
       builder: (context, state) {
         final unit = state.extra as LessonUnit?;
-        return AnlautTableScreen(unit: unit);
+        if (unit != null) return AnlautTableScreen(unit: unit);
+        return _UnitRouteLoader(
+          unitId: state.pathParameters['id'],
+          builder: (resolved) => AnlautTableScreen(unit: resolved),
+        );
       },
     ),
     GoRoute(
       path: '/unit/:id/tracing',
       builder: (context, state) {
-        final unit = state.extra as LessonUnit;
-        return LetterTracingScreen(unit: unit);
+        final unit = state.extra as LessonUnit?;
+        if (unit != null) return LetterTracingScreen(unit: unit);
+        return _UnitRouteLoader(
+          unitId: state.pathParameters['id'],
+          builder: (resolved) => LetterTracingScreen(unit: resolved),
+        );
       },
     ),
     GoRoute(
       path: '/unit/:id/syllables',
       builder: (context, state) {
-        final unit = state.extra as LessonUnit;
-        return SyllablePracticeScreen(unit: unit);
+        final unit = state.extra as LessonUnit?;
+        if (unit != null) return SyllablePracticeScreen(unit: unit);
+        return _UnitRouteLoader(
+          unitId: state.pathParameters['id'],
+          builder: (resolved) => SyllablePracticeScreen(unit: resolved),
+        );
       },
     ),
     GoRoute(
       path: '/unit/:id/reading',
       builder: (context, state) {
-        final unit = state.extra as LessonUnit;
-        return WordSentenceBuilderScreen(unit: unit);
+        final unit = state.extra as LessonUnit?;
+        if (unit != null) return WordSentenceBuilderScreen(unit: unit);
+        return _UnitRouteLoader(
+          unitId: state.pathParameters['id'],
+          builder: (resolved) => WordSentenceBuilderScreen(unit: resolved),
+        );
       },
     ),
   ],
 );
+
+/// Safely resolves a [LessonUnit] from [curriculumProvider] when `state.extra`
+/// is missing (for example after OS state restoration on Android/iOS).
+class _UnitRouteLoader extends ConsumerWidget {
+  final String? unitId;
+  final Widget Function(LessonUnit unit) builder;
+
+  const _UnitRouteLoader({
+    required this.unitId,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final curriculumAsync = ref.watch(curriculumProvider);
+    return curriculumAsync.when(
+      loading: () => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
+      error: (_, _) => const HomeScreen(),
+      data: (curriculum) {
+        final match =
+            curriculum.units.where((u) => u.id == unitId).firstOrNull;
+        if (match == null) return const HomeScreen();
+        return builder(match);
+      },
+    );
+  }
+}
 
 class FibelApp extends ConsumerWidget {
   const FibelApp({super.key});
@@ -99,7 +146,7 @@ class FibelApp extends ConsumerWidget {
     final settings = ref.watch(progressProvider).settings;
 
     return MaterialApp.router(
-      title: 'Fips & Fina – Lesen & Schreiben',
+      title: AppInfo.appFullTitle,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.buildTheme(highContrast: settings.highContrastMode),
       routerConfig: _router,

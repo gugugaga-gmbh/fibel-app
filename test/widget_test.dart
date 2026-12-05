@@ -1,3 +1,4 @@
+import 'package:fibel_app/core/curriculum/curriculum_repository.dart';
 import 'package:fibel_app/core/i18n/app_localizations.dart';
 import 'package:fibel_app/core/i18n/daz_word_bridge.dart';
 import 'package:fibel_app/core/storage/progress_repository.dart';
@@ -11,6 +12,7 @@ import 'package:fibel_app/features/phonics/anlaut_table_screen.dart';
 import 'package:fibel_app/features/reading/stage_story_screen.dart';
 import 'package:fibel_app/features/rewards/sticker_album_screen.dart';
 import 'package:fibel_app/features/writing/anlaut_keyboard_screen.dart';
+import 'package:fibel_app/features/writing/letter_tracing_screen.dart';
 import 'package:fibel_app/main.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -328,5 +330,138 @@ void main() {
 
     expect(find.text('fare'), findsOneWidget);
     expect(find.text('🇹🇷'), findsOneWidget);
+  });
+
+  testWidgets(
+      'HomeScreen shows first-run setup card and saves child profile via FirstRunSetupDialog',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const ProviderScope(child: FibelApp()));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Einrichten'), findsOneWidget);
+    await tester.tap(find.text('Einrichten'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Willkommen bei Fips & Fina!'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Ben');
+    await tester.tap(find.text('Weiter'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ton-Check & Sprache'), findsOneWidget);
+    await tester.tap(find.text('Los geht’s! 🎉'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Einrichten'), findsNothing);
+    expect(find.text('Ben'), findsOneWidget);
+  });
+
+  testWidgets(
+      'HomeScreen renders cleanly on narrow 360dp smartphone with largeTextMode',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await container.read(progressProvider.notifier).updateSettings(
+          const AppSettings(largeTextMode: true, onboardingCompleted: true),
+        );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const FibelApp(),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Anlauttabelle'), findsOneWidget);
+    expect(find.text('Werkstatt'), findsOneWidget);
+    expect(find.text('Geschichten'), findsOneWidget);
+    expect(find.text('Sticker'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ParentDashboardScreen shows audio check, Beta feedback card, and confirms before reset',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: ParentDashboardScreen(),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+
+    final listScrollable = find.byType(Scrollable).first;
+
+    await tester.scrollUntilVisible(
+      find.textContaining('Audio- & Sprachausgabe-Check'),
+      250,
+      scrollable: listScrollable,
+    );
+    expect(find.text('Laut (Mmm)'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Beta-Feedback erstellen'),
+      250,
+      scrollable: listScrollable,
+    );
+    expect(find.text('Datenschutz (100 % offline)'), findsOneWidget);
+    expect(find.text('Lizenzen (inkl. Andika OFL)'), findsOneWidget);
+
+    // Tapping reset opens a confirmation dialog instead of wiping immediately
+    await tester.scrollUntilVisible(
+      find.text('Fortschritt zurücksetzen'),
+      -250,
+      scrollable: listScrollable,
+    );
+    await tester.tap(find.text('Fortschritt zurücksetzen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle Daten wirklich löschen?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'LetterTracingScreen displays Vormachen and Zurück controls cleanly',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final curriculum = await tester.runAsync(
+      () => CurriculumRepository().loadCurriculum(),
+    );
+    final unitM = curriculum!.units.first;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: LetterTracingScreen(unit: unitM),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Vormachen'), findsOneWidget);
+    expect(find.text('Zurück'), findsOneWidget);
+    expect(find.text('Neu versuchen'), findsOneWidget);
+
+    // Tap Vormachen to start animated stroke demonstration
+    await tester.tap(find.text('Vormachen'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
   });
 }

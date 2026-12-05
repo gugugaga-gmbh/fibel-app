@@ -296,6 +296,25 @@ class AudioService {
     return buffer.buffer.asUint8List();
   }
 
+  /// Checks whether a German (`de-DE`) TTS voice is available on the device.
+  /// Safe in headless test environments where platform plugins are unavailable.
+  Future<bool?> checkGermanTtsAvailable() async {
+    await _ensureInitialized();
+    if (_tts == null) return null;
+    try {
+      final result = await _tts!.isLanguageAvailable('de-DE');
+      if (result is bool) return result;
+      if (result is num) return result >= 0;
+      if (result is String) {
+        return result.toLowerCase() == 'true' || result == '1';
+      }
+      return null;
+    } catch (e) {
+      debugPrint('AudioService TTS diagnostic skipped: $e');
+      return null;
+    }
+  }
+
   Future<void> stop() async {
     try {
       await _tts?.stop();
