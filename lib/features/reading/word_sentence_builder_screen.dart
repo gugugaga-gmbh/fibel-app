@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,11 @@ class WordSentenceBuilderScreen extends ConsumerStatefulWidget {
 }
 
 class _WordSentenceBuilderScreenState
-    extends ConsumerState<WordSentenceBuilderScreen> {
+    extends ConsumerState<WordSentenceBuilderScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  Timer? _flashTimer;
+
   int _wordIdx = 0;
   late List<String> _shuffledPool;
   final List<String> _chosenSyllables = [];
@@ -58,9 +63,37 @@ class _WordSentenceBuilderScreenState
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(_onTabChanged);
     _setupPuzzle();
     _setupSentenceQuiz();
-    _setupFlashWord();
+    _setupFlashWord(startTimer: false);
+  }
+
+  @override
+  void dispose() {
+    _flashTimer?.cancel();
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    if (_tabController.index == 3 && _flashCorrect != true) {
+      _triggerFlashCountdown(const Duration(milliseconds: 1800));
+    } else {
+      _flashTimer?.cancel();
+    }
+  }
+
+  void _triggerFlashCountdown(Duration duration) {
+    _flashTimer?.cancel();
+    setState(() => _flashVisible = true);
+    _flashTimer = Timer(duration, () {
+      if (!mounted) return;
+      setState(() => _flashVisible = false);
+    });
   }
 
   void _setupPuzzle() {
@@ -72,6 +105,12 @@ class _WordSentenceBuilderScreenState
     final target = words[_wordIdx];
     _shuffledPool =
         List<String>.from(target.syllables)..shuffle(Random(42 + _wordIdx));
+    if (_shuffledPool.join() == target.fullWord &&
+        _shuffledPool.length >= 2 &&
+        _shuffledPool.toSet().length > 1) {
+      final first = _shuffledPool.removeAt(0);
+      _shuffledPool.add(first);
+    }
     _chosenSyllables.clear();
     _wordSolved = false;
   }
@@ -94,7 +133,8 @@ class _WordSentenceBuilderScreenState
       ..shuffle(Random(77 + _sentenceIdx));
   }
 
-  void _setupFlashWord() {
+  void _setupFlashWord({bool startTimer = true}) {
+    _flashTimer?.cancel();
     final words = widget.unit.words;
     if (words.isEmpty) {
       _flashEmojiChoices = [];
@@ -115,10 +155,12 @@ class _WordSentenceBuilderScreenState
       ..shuffle(Random(55 + _flashIdx));
     _flashVisible = true;
     _flashCorrect = null;
-    Future.delayed(const Duration(milliseconds: 1800), () {
-      if (!mounted) return;
-      setState(() => _flashVisible = false);
-    });
+    if (startTimer) {
+      _flashTimer = Timer(const Duration(milliseconds: 1800), () {
+        if (!mounted) return;
+        setState(() => _flashVisible = false);
+      });
+    }
   }
 
   @override
@@ -129,47 +171,46 @@ class _WordSentenceBuilderScreenState
     final bonusDone = progress.isBonusCompleted('sentence_quiz:${unit.id}');
     final flashDone = progress.isBonusCompleted('flash_reading:${unit.id}');
 
-    return DefaultTabController(
-      length: 4,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('Wörter & Sätze: ${unit.letter}'),
-          bottom: TabBar(
-            isScrollable: true,
-            tabs: [
-              const Tab(
-                icon: Icon(Icons.extension_rounded),
-                text: 'Silben-Puzzle',
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Wörter & Sätze: ${unit.letter}'),
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          tabs: [
+            const Tab(
+              icon: Icon(Icons.extension_rounded),
+              text: 'Silben-Puzzle',
+            ),
+            const Tab(
+              icon: Icon(Icons.menu_book_rounded),
+              text: 'Erste Sätze',
+            ),
+            Tab(
+              icon: Icon(
+                bonusDone ? Icons.stars_rounded : Icons.quiz_rounded,
+                color: bonusDone ? AppColors.starGold : null,
               ),
-              const Tab(
-                icon: Icon(Icons.menu_book_rounded),
-                text: 'Erste Sätze',
+              text: 'Satz-Rätsel ⭐',
+            ),
+            Tab(
+              icon: Icon(
+                flashDone ? Icons.stars_rounded : Icons.bolt_rounded,
+                color: flashDone ? AppColors.starGold : null,
               ),
-              Tab(
-                icon: Icon(
-                  bonusDone ? Icons.stars_rounded : Icons.quiz_rounded,
-                  color: bonusDone ? AppColors.starGold : null,
-                ),
-                text: 'Satz-Rätsel ⭐',
-              ),
-              Tab(
-                icon: Icon(
-                  flashDone ? Icons.stars_rounded : Icons.bolt_rounded,
-                  color: flashDone ? AppColors.starGold : null,
-                ),
-                text: 'Blitzlesen ⚡',
-              ),
-            ],
-          ),
-        ),
-        body: TabBarView(
-          children: [
-            _buildPuzzleTab(unit, targetWord, progress.settings),
-            _buildSentencesTab(unit, progress.settings),
-            _buildSentenceQuizTab(unit, bonusDone),
-            _buildFlashReadingTab(unit, progress.settings),
+              text: 'Blitzlesen ⚡',
+            ),
           ],
         ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildPuzzleTab(unit, targetWord, progress.settings),
+          _buildSentencesTab(unit, progress.settings),
+          _buildSentenceQuizTab(unit, bonusDone),
+          _buildFlashReadingTab(unit, progress.settings),
+        ],
       ),
     );
   }
@@ -631,13 +672,9 @@ class _WordSentenceBuilderScreenState
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: () {
-                      setState(() => _flashVisible = true);
-                      Future.delayed(const Duration(milliseconds: 1400), () {
-                        if (!mounted) return;
-                        setState(() => _flashVisible = false);
-                      });
-                    },
+                    onPressed: () => _triggerFlashCountdown(
+                      const Duration(milliseconds: 1400),
+                    ),
                     icon: const Icon(Icons.bolt_rounded),
                     label: const Text('Noch einmal kurz aufblitzen'),
                   ),

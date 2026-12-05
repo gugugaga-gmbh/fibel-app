@@ -1,5 +1,5 @@
 name: fibel_app
-description: "A new Flutter project."
+description: "Fips & Fina – 100 % offline Lese- und Schreib-Lern-App für Erstklässler nach dem Silben- und Anlautprinzip."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -68,6 +68,7 @@ flutter:
   assets:
     - assets/data/curriculum_de.json
     - assets/fonts/OFL.txt
+    - assets/images/app_icon.png
 
   fonts:
     - family: Andika

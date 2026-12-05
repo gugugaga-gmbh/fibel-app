@@ -20,6 +20,7 @@ class AppSettings {
   final AppLanguage appLanguage;
   final BridgeLanguage bridgeLanguage;
   final int dailyScreenTimeLimitMinutes;
+  final bool onboardingCompleted;
 
   const AppSettings({
     this.speechSpeed = SpeechSpeed.normal,
@@ -33,6 +34,7 @@ class AppSettings {
     this.appLanguage = AppLanguage.de,
     this.bridgeLanguage = BridgeLanguage.none,
     this.dailyScreenTimeLimitMinutes = 0,
+    this.onboardingCompleted = false,
   });
 
   double get wordRate => switch (speechSpeed) {
@@ -55,6 +57,7 @@ class AppSettings {
     AppLanguage? appLanguage,
     BridgeLanguage? bridgeLanguage,
     int? dailyScreenTimeLimitMinutes,
+    bool? onboardingCompleted,
   }) {
     return AppSettings(
       speechSpeed: speechSpeed ?? this.speechSpeed,
@@ -69,6 +72,7 @@ class AppSettings {
       bridgeLanguage: bridgeLanguage ?? this.bridgeLanguage,
       dailyScreenTimeLimitMinutes:
           dailyScreenTimeLimitMinutes ?? this.dailyScreenTimeLimitMinutes,
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
     );
   }
 
@@ -84,6 +88,7 @@ class AppSettings {
         'appLanguage': appLanguage.code,
         'bridgeLanguage': bridgeLanguage.code,
         'dailyScreenTimeLimitMinutes': dailyScreenTimeLimitMinutes,
+        'onboardingCompleted': onboardingCompleted,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic>? json) {
@@ -108,6 +113,7 @@ class AppSettings {
       dailyScreenTimeLimitMinutes:
           ((json['dailyScreenTimeLimitMinutes'] as num?)?.toInt() ?? 0)
               .clamp(0, 180),
+      onboardingCompleted: (json['onboardingCompleted'] as bool?) ?? false,
     );
   }
 }
@@ -822,7 +828,7 @@ class ChildProgress {
 
   Map<String, dynamic> toJson() {
     return {
-      'version': 4,
+      'version': 5,
       'activeProfileId': activeProfileId,
       'profiles': profiles.map((p) => p.toJson()).toList(),
       'settings': settings.toJson(),
@@ -858,7 +864,7 @@ class ChildProgress {
     return ChildProgress(
       activeProfileId: migratedProfile.id,
       profiles: [migratedProfile],
-      settings: const AppSettings(),
+      settings: const AppSettings(onboardingCompleted: true),
     );
   }
 }
@@ -868,10 +874,12 @@ class ProgressRepository {
   static const _storageKeyV2 = 'fibel_child_progress_v2';
   static const _storageKeyV3 = 'fibel_child_progress_v3';
   static const _storageKeyV4 = 'fibel_child_progress_v4';
+  static const _storageKeyV5 = 'fibel_child_progress_v5';
 
   Future<ChildProgress> loadProgress() async {
     final prefs = await SharedPreferences.getInstance();
     for (final key in const [
+      _storageKeyV5,
       _storageKeyV4,
       _storageKeyV3,
       _storageKeyV2,
@@ -881,8 +889,12 @@ class ProgressRepository {
       if (raw != null && raw.isNotEmpty) {
         try {
           final decoded = jsonDecode(raw) as Map<String, dynamic>;
-          final loaded = ChildProgress.fromJson(decoded);
-          if (key != _storageKeyV4) {
+          var loaded = ChildProgress.fromJson(decoded);
+          if (key != _storageKeyV5) {
+            // Existing users upgrading from v1–v4 skip the first-run setup banner.
+            loaded = loaded.copyWith(
+              settings: loaded.settings.copyWith(onboardingCompleted: true),
+            );
             await saveProgress(loaded);
           }
           return loaded;
@@ -896,6 +908,7 @@ class ProgressRepository {
   Future<void> saveProgress(ChildProgress progress) async {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(progress.toJson());
+    await prefs.setString(_storageKeyV5, encoded);
     await prefs.setString(_storageKeyV4, encoded);
     await prefs.setString(_storageKeyV3, encoded);
     await prefs.setString(_storageKeyV2, encoded);
@@ -904,6 +917,7 @@ class ProgressRepository {
 
   Future<void> resetProgress() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_storageKeyV5);
     await prefs.remove(_storageKeyV4);
     await prefs.remove(_storageKeyV3);
     await prefs.remove(_storageKeyV2);
@@ -1357,6 +1371,35 @@ class ProgressNotifier extends StateNotifier<ChildProgress> {
   Future<void> updateSettings(AppSettings newSettings) async {
     _mutated = true;
     state = state.copyWith(settings: newSettings);
+    await _repo.saveProgress(state);
+  }
+
+  /// Completes the first-run setup, optionally updating the active child's name,
+  /// avatar, color, and DaZ bridge language in a single atomic local save.
+  Future<void> completeOnboarding({
+    String? childName,
+    String? avatarEmoji,
+    String? themeColorHex,
+    BridgeLanguage? bridgeLanguage,
+  }) async {
+    _mutated = true;
+    var next = state.copyWith(
+      settings: state.settings.copyWith(
+        onboardingCompleted: true,
+        bridgeLanguage: bridgeLanguage ?? state.settings.bridgeLanguage,
+      ),
+    );
+    next = next.updateActive(
+      (p) => p.copyWith(
+        name: (childName != null && childName.trim().isNotEmpty)
+            ? childName.trim()
+            : p.name,
+        avatarEmoji: avatarEmoji ?? p.avatarEmoji,
+        themeColorHex: themeColorHex ?? p.themeColorHex,
+        profileBridgeLanguage: bridgeLanguage,
+      ),
+    );
+    state = next;
     await _repo.saveProgress(state);
   }
 

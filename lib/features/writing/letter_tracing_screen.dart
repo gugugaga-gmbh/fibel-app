@@ -28,13 +28,14 @@ class LetterTracingScreen extends ConsumerStatefulWidget {
 }
 
 class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   _TracingMode _mode = _TracingMode.upper;
   final List<List<Offset>> _userStrokes = [];
   List<Offset> _currentStroke = [];
   bool _currentStepPassed = false;
   String? _feedback;
   late final AnimationController _pulseController;
+  late final AnimationController _demoController;
 
   @override
   void initState() {
@@ -43,11 +44,16 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     )..repeat(reverse: true);
+    _demoController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
   }
 
   @override
   void dispose() {
     _pulseController.dispose();
+    _demoController.dispose();
     super.dispose();
   }
 
@@ -58,12 +64,36 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
       };
 
   void _clearCanvas() {
+    _demoController.stop();
+    _demoController.reset();
     setState(() {
       _userStrokes.clear();
       _currentStroke = [];
       _currentStepPassed = false;
       _feedback = null;
     });
+  }
+
+  void _undoLastStroke() {
+    if (_userStrokes.isEmpty) return;
+    setState(() {
+      _userStrokes.removeLast();
+      _currentStroke = [];
+      _currentStepPassed = false;
+      _feedback = null;
+    });
+  }
+
+  void _playStrokeDemo() {
+    final strokeCount = math.max(1, _activeStrokes.length);
+    _demoController.duration = Duration(milliseconds: strokeCount * 1050);
+    _demoController.forward(from: 0.0);
+    final targetChar = _mode == _TracingMode.lower
+        ? widget.unit.lowercase
+        : widget.unit.letter;
+    ref
+        .read(audioServiceProvider)
+        .speakWord('Schau zu! So schreibst du das $targetChar.');
   }
 
   void _advanceToNextPendingStep(ChildProgress progress) {
@@ -112,6 +142,7 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
           .read(progressProvider.notifier)
           .recordTracingStep(widget.unit.id, _mode.stepKey);
 
+      if (!mounted) return;
       setState(() {
         _currentStepPassed = true;
         _feedback = allDone
@@ -119,17 +150,22 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
             : 'Super geschrieben! Weiter zum nächsten Schritt!';
       });
 
-      await ref.read(audioServiceProvider).speakWord(
-            allDone
-                ? 'Klasse! Du hast Groß, Klein und Frei geschrieben!'
-                : 'Toll gemacht! Weiter zum nächsten Schritt.',
-          );
-    } else {
-      setState(() {
-        _feedback = _mode == _TracingMode.freehand
-            ? 'Schreibe das „${widget.unit.letter}“ vom grünen Punkt aus ins Linienhaus!'
-            : 'Spure die Linien noch etwas genauer nach!';
-      });
+      final audio = ref.read(audioServiceProvider);
+      await audio.playSuccessChime();
+      await audio.speakWord(
+        allDone
+            ? 'Klasse! Du hast Groß, Klein und Frei geschrieben!'
+            : 'Toll gemacht! Weiter zum nächsten Schritt.',
+      );
+    } else if (_userStrokes.length >= _activeStrokes.length) {
+      final hint = _mode == _TracingMode.freehand
+          ? 'Schreibe das „${widget.unit.letter}“ vom grünen Punkt aus ins Linienhaus!'
+          : 'Spure die Linien noch etwas genauer nach – oder tippe auf Vormachen!';
+      if (!mounted) return;
+      setState(() => _feedback = hint);
+      final audio = ref.read(audioServiceProvider);
+      await audio.playGentleHintChime();
+      await audio.speakWord(hint);
     }
   }
 
@@ -235,6 +271,10 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
                       borderRadius: BorderRadius.circular(22),
                       child: GestureDetector(
                         onPanStart: (details) {
+                          if (_demoController.isAnimating) {
+                            _demoController.stop();
+                            _demoController.reset();
+                          }
                           setState(() {
                             _currentStroke = [details.localPosition];
                             _userStrokes.add(_currentStroke);
@@ -248,7 +288,9 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
                         },
                         onPanEnd: (_) => _validate(canvasSize),
                         child: AnimatedBuilder(
-                          animation: _pulseController,
+                          animation: Listenable.merge(
+                            [_pulseController, _demoController],
+                          ),
                           builder: (context, _) {
                             return CustomPaint(
                               size: canvasSize,
@@ -256,6 +298,9 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
                                 referenceStrokes: _activeStrokes,
                                 userStrokes: _userStrokes,
                                 pulseValue: _pulseController.value,
+                                demoProgress: _demoController.isAnimating
+                                    ? _demoController.value
+                                    : null,
                                 strokeColor: widget.unit.color,
                                 showGuidePath: _mode != _TracingMode.freehand,
                                 labelsOnRight:
@@ -286,38 +331,48 @@ class _LetterTracingScreenState extends ConsumerState<LetterTracingScreen>
                   ),
                 ),
               ),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _clearCanvas,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Neu versuchen'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(64, 52),
-                    ),
+                OutlinedButton.icon(
+                  onPressed: _playStrokeDemo,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Vormachen'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
                   ),
                 ),
-                if (_currentStepPassed && !moduleCompleted) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () =>
-                          _advanceToNextPendingStep(ref.read(progressProvider)),
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text('Nächster Schritt'),
-                    ),
+                OutlinedButton.icon(
+                  onPressed: _userStrokes.isNotEmpty ? _undoLastStroke : null,
+                  icon: const Icon(Icons.undo_rounded),
+                  label: const Text('Zurück'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
                   ),
-                ] else if (moduleCompleted) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.check_rounded),
-                      label: const Text('Fertig!'),
-                    ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _clearCanvas,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Neu versuchen'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
                   ),
-                ],
+                ),
+                if (_currentStepPassed && !moduleCompleted)
+                  ElevatedButton.icon(
+                    onPressed: () =>
+                        _advanceToNextPendingStep(ref.read(progressProvider)),
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    label: const Text('Nächster Schritt'),
+                  )
+                else if (moduleCompleted)
+                  ElevatedButton.icon(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Fertig!'),
+                  ),
               ],
             ),
           ],
@@ -373,6 +428,7 @@ class _TracingCanvasPainter extends CustomPainter {
   final List<List<Offset>> referenceStrokes;
   final List<List<Offset>> userStrokes;
   final double pulseValue;
+  final double? demoProgress;
   final Color strokeColor;
   final bool showGuidePath;
   final bool labelsOnRight;
@@ -381,6 +437,7 @@ class _TracingCanvasPainter extends CustomPainter {
     required this.referenceStrokes,
     required this.userStrokes,
     required this.pulseValue,
+    this.demoProgress,
     required this.strokeColor,
     required this.showGuidePath,
     this.labelsOnRight = false,
@@ -390,7 +447,85 @@ class _TracingCanvasPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     _drawLineHouse(canvas, size);
     _drawReferenceStrokes(canvas, size);
+    if (demoProgress != null) {
+      _drawStrokeDemo(canvas, size, demoProgress!);
+    }
     _drawUserStrokes(canvas);
+  }
+
+  void _drawStrokeDemo(Canvas canvas, Size size, double progress) {
+    if (referenceStrokes.isEmpty) return;
+    final totalStrokes = referenceStrokes.length;
+    final scaled = (progress.clamp(0.0, 1.0)) * totalStrokes;
+    final activeStrokeIdx = scaled.floor().clamp(0, totalStrokes - 1);
+    final localT = (scaled - activeStrokeIdx).clamp(0.0, 1.0);
+
+    final demoPaint = Paint()
+      ..color = AppColors.foxOrange.withValues(alpha: 0.85)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 14
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    Offset? penTip;
+
+    for (int s = 0; s <= activeStrokeIdx; s++) {
+      final stroke = referenceStrokes[s];
+      if (stroke.length < 2) continue;
+      final pts = stroke
+          .map((p) => Offset(p.dx * size.width, p.dy * size.height))
+          .toList();
+
+      if (s < activeStrokeIdx) {
+        final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+        for (int i = 1; i < pts.length; i++) {
+          path.lineTo(pts[i].dx, pts[i].dy);
+        }
+        canvas.drawPath(path, demoPaint);
+      } else {
+        double totalLen = 0;
+        final segLengths = <double>[];
+        for (int i = 1; i < pts.length; i++) {
+          final len = (pts[i] - pts[i - 1]).distance;
+          segLengths.add(len);
+          totalLen += len;
+        }
+        final targetDist = totalLen * localT;
+        double acc = 0;
+        final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+        penTip = pts.first;
+
+        for (int i = 0; i < segLengths.length; i++) {
+          final segLen = segLengths[i];
+          if (segLen <= 0.0001) continue;
+          if (acc + segLen <= targetDist) {
+            path.lineTo(pts[i + 1].dx, pts[i + 1].dy);
+            penTip = pts[i + 1];
+            acc += segLen;
+          } else {
+            final frac = ((targetDist - acc) / segLen).clamp(0.0, 1.0);
+            final interp = Offset.lerp(pts[i], pts[i + 1], frac)!;
+            path.lineTo(interp.dx, interp.dy);
+            penTip = interp;
+            break;
+          }
+        }
+        canvas.drawPath(path, demoPaint);
+      }
+    }
+
+    if (penTip != null) {
+      canvas.drawCircle(
+        penTip,
+        14,
+        Paint()..color = AppColors.starGold.withValues(alpha: 0.45),
+      );
+      canvas.drawCircle(
+        penTip,
+        8,
+        Paint()..color = AppColors.foxOrange,
+      );
+    }
   }
 
   void _drawLineHouse(Canvas canvas, Size size) {

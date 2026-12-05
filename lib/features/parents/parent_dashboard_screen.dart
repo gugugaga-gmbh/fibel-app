@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/audio/audio_service.dart';
+import '../../core/config/app_info.dart';
 import '../../core/curriculum/curriculum_models.dart';
 import '../../core/curriculum/curriculum_repository.dart';
 import '../../core/i18n/app_localizations.dart';
@@ -181,9 +183,21 @@ class ParentDashboardScreen extends ConsumerWidget {
                                     Icons.delete_outline_rounded,
                                     color: AppColors.syllableRed,
                                   ),
-                                  onPressed: () => ref
-                                      .read(progressProvider.notifier)
-                                      .deleteProfile(prof.id),
+                                  onPressed: () async {
+                                    final confirmed =
+                                        await _confirmDestructiveAction(
+                                      context,
+                                      title: 'Profil „${prof.name}“ löschen?',
+                                      message:
+                                          'Alle gesammelten Sterne, Sticker und Urkunden dieses Kindes werden dauerhaft von diesem Gerät entfernt.',
+                                      confirmLabel: 'Profil löschen',
+                                    );
+                                    if (confirmed && context.mounted) {
+                                      await ref
+                                          .read(progressProvider.notifier)
+                                          .deleteProfile(prof.id);
+                                    }
+                                  },
                                 ),
                             ],
                           ),
@@ -634,6 +648,8 @@ class ParentDashboardScreen extends ConsumerWidget {
                             .read(progressProvider.notifier)
                             .updateSettings(settings.copyWith(soundEnabled: v)),
                       ),
+                      const _AudioDiagnosticSection(),
+                      const Divider(height: 20),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Silbenbögen unter Wörtern anzeigen'),
@@ -762,9 +778,19 @@ class ParentDashboardScreen extends ConsumerWidget {
                           ),
                           OutlinedButton.icon(
                             onPressed: () async {
-                              await ref
-                                  .read(progressProvider.notifier)
-                                  .resetActiveProfileProgress();
+                              final confirmed = await _confirmDestructiveAction(
+                                context,
+                                title:
+                                    'Fortschritt von „${active.name}“ zurücksetzen?',
+                                message:
+                                    'Alle Sterne, Sticker und erledigten Lektionen von ${active.name} werden auf 0 gesetzt. Das Profil selbst bleibt erhalten.',
+                                confirmLabel: 'Zurücksetzen',
+                              );
+                              if (confirmed && context.mounted) {
+                                await ref
+                                    .read(progressProvider.notifier)
+                                    .resetActiveProfileProgress();
+                              }
                             },
                             icon: const Icon(Icons.restart_alt_rounded),
                             label: Text(
@@ -773,11 +799,20 @@ class ParentDashboardScreen extends ConsumerWidget {
                           ),
                           TextButton.icon(
                             onPressed: () async {
-                              await ref
-                                  .read(progressProvider.notifier)
-                                  .resetAll();
-                              if (context.mounted) {
-                                Navigator.of(context).pop();
+                              final confirmed = await _confirmDestructiveAction(
+                                context,
+                                title: 'Alle Daten wirklich löschen?',
+                                message:
+                                    'Alle Kinder-Profile, Sterne, Sticker und Einstellungen werden vollständig gelöscht. Tipp: Vorher ein Offline-Backup exportieren.',
+                                confirmLabel: 'Alles löschen',
+                              );
+                              if (confirmed && context.mounted) {
+                                await ref
+                                    .read(progressProvider.notifier)
+                                    .resetAll();
+                                if (context.mounted) {
+                                  Navigator.of(context).pop();
+                                }
                               }
                             },
                             style: TextButton.styleFrom(
@@ -785,6 +820,100 @@ class ParentDashboardScreen extends ConsumerWidget {
                             ),
                             icon: const Icon(Icons.delete_forever_rounded),
                             label: const Text('Fortschritt zurücksetzen'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 7. Beta-Feedback, Datenschutz & Über die App
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.asset(
+                              'assets/images/app_icon.png',
+                              width: 48,
+                              height: 48,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Text(
+                                '🦊🦉',
+                                style: TextStyle(fontSize: 30),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Über Fips & Fina & Beta-Feedback',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  'Version ${AppInfo.displayVersion} • 100 % offline',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFF4B5563),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Du testest eine frühe Beta-Version! Rückmeldungen zu Bedienung, Aussprache oder Fehlern helfen riesig – ganz ohne Datenübertragung aus der App heraus.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF4B5563),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: () => _showBetaFeedbackDialog(
+                              context,
+                              ref,
+                              curriculum,
+                            ),
+                            icon: const Icon(Icons.bug_report_outlined),
+                            label: const Text('Beta-Feedback erstellen'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _showPrivacyDialog(context),
+                            icon: const Icon(Icons.privacy_tip_outlined),
+                            label: const Text('Datenschutz (100 % offline)'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              showLicensePage(
+                                context: context,
+                                applicationName: AppInfo.appName,
+                                applicationVersion: AppInfo.displayVersion,
+                                applicationLegalese:
+                                    '100 % offline • Schriftart Andika (SIL OFL 1.1)',
+                              );
+                            },
+                            icon: const Icon(Icons.description_outlined),
+                            label: const Text('Lizenzen (inkl. Andika OFL)'),
                           ),
                         ],
                       ),
@@ -1394,6 +1523,275 @@ class ParentDashboardScreen extends ConsumerWidget {
           },
         );
       },
+    );
+  }
+
+  Future<bool> _confirmDestructiveAction(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Abbrechen'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.syllableRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  void _showPrivacyDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.verified_user_rounded, color: AppColors.owlTeal),
+            SizedBox(width: 8),
+            Expanded(child: Text('Datenschutz & Kinderschutz')),
+          ],
+        ),
+        content: const SingleChildScrollView(
+          child: Text(
+            AppInfo.privacySummaryDe,
+            style: TextStyle(fontSize: 14, height: 1.45),
+          ),
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Verstanden'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showBetaFeedbackDialog(
+    BuildContext context,
+    WidgetRef ref,
+    CurriculumData curriculum,
+  ) async {
+    final germanTts =
+        await ref.read(audioServiceProvider).checkGermanTtsAvailable();
+    if (!context.mounted) return;
+
+    final noteController = TextEditingController();
+    String selectedCategory = '💡 Idee / Wunsch';
+    bool copied = false;
+    const categories = [
+      '🐞 Fehler',
+      '💡 Idee / Wunsch',
+      '🔊 Audio / Aussprache',
+      '📱 Darstellung',
+    ];
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final progress = ref.read(progressProvider);
+            final preview = AppInfo.buildOfflineBetaFeedbackReport(
+              category: selectedCategory,
+              userNote: noteController.text,
+              progress: progress,
+              curriculum: curriculum,
+              germanTtsAvailable: germanTts,
+            );
+            return AlertDialog(
+              title: const Text('Offline-Beta-Feedback'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Erstelle einen anonymen Diagnose-Bericht (ohne Kindernamen) und kopiere ihn für E-Mail, WhatsApp oder Google Play Beta-Feedback:',
+                      style: TextStyle(fontSize: 13, color: Color(0xFF4B5563)),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: categories.map((cat) {
+                        return ChoiceChip(
+                          label: Text(cat),
+                          selected: selectedCategory == cat,
+                          onSelected: (_) => setDialogState(() {
+                            selectedCategory = cat;
+                            copied = false;
+                          }),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteController,
+                      maxLines: 3,
+                      onChanged: (_) => setDialogState(() => copied = false),
+                      decoration: const InputDecoration(
+                        labelText: 'Deine Beobachtung (optional)',
+                        hintText: 'z. B. Buchstabe R klang etwas schnell …',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 150),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF3F4F6),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          preview,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ),
+                    if (copied) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        '✅ In die Zwischenablage kopiert!',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.successGreen,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Schließen'),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: preview));
+                    setDialogState(() => copied = true);
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: const Text('Feedback kopieren'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    noteController.dispose();
+  }
+}
+
+class _AudioDiagnosticSection extends ConsumerStatefulWidget {
+  const _AudioDiagnosticSection();
+
+  @override
+  ConsumerState<_AudioDiagnosticSection> createState() =>
+      _AudioDiagnosticSectionState();
+}
+
+class _AudioDiagnosticSectionState
+    extends ConsumerState<_AudioDiagnosticSection> {
+  bool? _germanTtsAvailable;
+  bool _checking = false;
+
+  Future<void> _runTtsCheck() async {
+    setState(() => _checking = true);
+    final available =
+        await ref.read(audioServiceProvider).checkGermanTtsAvailable();
+    if (mounted) {
+      setState(() {
+        _germanTtsAvailable = available;
+        _checking = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final audio = ref.read(audioServiceProvider);
+
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Audio- & Sprachausgabe-Check (Geräte-Test)',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => audio.speakPhoneme('mmm'),
+                icon: const Icon(Icons.record_voice_over_rounded, size: 18),
+                label: const Text('Laut (Mmm)'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => audio.speakWord('Maus'),
+                icon: const Icon(Icons.volume_up_rounded, size: 18),
+                label: const Text('Wort (Maus)'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => audio.playSuccessChime(),
+                icon: const Icon(Icons.music_note_rounded, size: 18),
+                label: const Text('Erfolgston'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _checking ? null : _runTtsCheck,
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: Text(_checking ? 'Prüfe…' : 'de-DE prüfen'),
+              ),
+            ],
+          ),
+          if (_germanTtsAvailable != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _germanTtsAvailable!
+                  ? '✅ Deutsche Sprachausgabe (de-DE) auf diesem Gerät verfügbar.'
+                  : '⚠️ Keine deutsche TTS-Stimme erkannt. Tipp: In den Android-Einstellungen unter „Text-in-Sprache“ die Sprache „Deutsch (Deutschland)“ laden.',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: _germanTtsAvailable!
+                    ? AppColors.successGreen
+                    : AppColors.foxOrange,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

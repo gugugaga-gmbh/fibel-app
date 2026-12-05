@@ -24,8 +24,8 @@ in diesem Repository arbeiten, müssen diese Regeln einhalten.**
 - **Elternbereich:** Alles, was Daten löscht oder Einstellungen ändert, muss
   hinter dem `ParentalGateDialog` (Rechenaufgabe) liegen.
 - Fortschritt wird ausschließlich lokal über `shared_preferences` gespeichert
-  (`ProgressRepository`, Schlüssel `fibel_child_progress_v4` mit automatischer
-  Migration von `v3`, `v2` und `v1`). Bei Schemaänderungen den Schlüssel versionieren
+  (`ProgressRepository`, Schlüssel `fibel_child_progress_v5` mit automatischer
+  Migration von `v4`, `v3`, `v2` und `v1`). Bei Schemaänderungen den Schlüssel versionieren
   und migrieren.
 
 ## 3. Marken- & Urheberrecht
@@ -43,20 +43,21 @@ in diesem Repository arbeiten, müssen diese Regeln einhalten.**
 
 ```
 lib/
-├── main.dart                     # ProviderScope + GoRouter + BedtimePauseWrapper (Routen, Kontrast & Schriftgröße)
+├── main.dart                     # ProviderScope + GoRouter (inkl. State-Restoration-Fallback) + BedtimePauseWrapper
 ├── core/
-│   ├── audio/                    # AudioService (just_audio + flutter_tts, de-DE + DaZ-Brückensprachen, Offline-Chimes & Fanfare)
+│   ├── audio/                    # AudioService (just_audio + flutter_tts, de-DE-Diagnose, DaZ-Brückensprachen, Offline-Chimes & Fanfare)
+│   ├── config/                   # AppInfo (Version, Offline-Datenschutztext & anonymes Beta-Feedback)
 │   ├── curriculum/               # Modelle + Laden von curriculum_de.json
 │   ├── i18n/                     # AppLocalizations (de/en/tr/uk/ar/es) & DazWordBridge (Offline-Wörterbuch + DazWordBridgeChip)
-│   ├── storage/                  # ProgressRepository / ProgressNotifier (Schema v4, Mehrkind-Profile, Spaced Repetition, Lernzeit-Limit)
+│   ├── storage/                  # ProgressRepository / ProgressNotifier (Schema v5, Mehrkind-Profile, Spaced Repetition, Lernzeit-Limit, Onboarding)
 │   ├── theme/                    # AppColors, AppTheme (Andika + High-Contrast-Option)
 │   └── widgets/                  # SyllableTextWidget, MascotBanner, ParentalGateDialog, StageCertificateDialog, BedtimePauseWrapper
 └── features/
-    ├── home/                     # Lernwelt mit Buchstaben-Karten, Abenteuer-Runde, Tagesziel, Tour, Stufen-Filter & ProfileSelectorSheet
+    ├── home/                     # Lernwelt mit Buchstaben-Karten, Erststart-Setup (FirstRunSetupDialog), Abenteuer-Runde, Tagesziel, Tour & ProfileSelectorSheet
     ├── mission/                  # Geführte 3-Stationen-Tages-Mission („Abenteuer-Runde“) mit Spaced Repetition (Leitner-Boxen 1–3)
-    ├── parents/                  # Eltern- & Lehrkräfte-Dashboard (Mehrkind-/Klassen-Übersicht, DaZ, Schatzkiste, Lernzeit-Pause, Backup)
+    ├── parents/                  # Eltern- & Lehrkräfte-Dashboard (Profile, DaZ, Schatzkiste, TTS-Check, Lernzeit-Pause, Backup, Beta-Feedback & Lizenzen)
     ├── phonics/                  # Modul 1: Anlauttabelle, Laut-Zug & Reim-Detektiv (Minimalpaare)
-    ├── writing/                  # Modul 2: Nachspuren (Groß/Klein/Frei, Links-/Rechtshänder) & Anlaut-Werkstatt (inkl. Hör-Diktat)
+    ├── writing/                  # Modul 2: Nachspuren (Groß/Klein/Frei, animiertes „Vormachen“, Rückgängig, Links-/Rechtshänder) & Anlaut-Werkstatt (inkl. Hör-Diktat)
     ├── syllables/                # Modul 3: Silbenbögen, Silbenteppich, Silben-Klatschen & Silbenkönige
     ├── reading/                  # Modul 4: Silben-Puzzle, erste Sätze, Satz-Rätsel, Blitzlesen & Stufen-Geschichten
     └── rewards/                  # Modul 5: Sticker-Album, Kategorien & Lese-Urkunden (Stufen 1–5)
@@ -65,7 +66,8 @@ lib/
 - **State Management:** `flutter_riverpod` (2.x, `StateNotifierProvider`,
   `FutureProvider`).
 - **Navigation:** `go_router`. Lektionen werden als `extra` (`LessonUnit`) an
-  die Modul-Routen `/unit/:id/{phonics|tracing|syllables|reading}` übergeben;
+  die Modul-Routen `/unit/:id/{phonics|tracing|syllables|reading}` übergeben
+  (mit sicherem ID-Fallback über `curriculumProvider` bei State-Restoration);
   Stufen-Geschichten liegen unter `/stories`, die geführte Tages-Mission unter `/mission`.
 - **Imports:** In Flutter ≥ 3.47 ist `package:flutter/material.dart` veraltet.
   Immer `package:material_ui/material_ui.dart` verwenden.
